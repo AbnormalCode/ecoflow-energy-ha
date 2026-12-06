@@ -1,0 +1,72 @@
+name: Release
+
+# Builds ecoflow_energy.zip, the asset hacs.json installs from
+# (`zip_release: true`), and attaches it to a release.
+#
+# Two ways in:
+# - Publish a release in the GitHub UI: the zip is built from the release's
+#   tag and attached to it.
+# - Run this workflow by hand with a tag name: it creates the tag on the
+#   chosen branch, publishes the release and attaches the zip in one go.
+#   (A release created with GITHUB_TOKEN does not start other workflows, so
+#   this path cannot rely on the `release` trigger.)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag for the new release, for example v1.29.0-stream.2"
+        required: true
+        type: string
+      target:
+        description: "Branch or commit to tag"
+        required: false
+        default: main
+        type: string
+      prerelease:
+        description: "Mark as a pre-release (hidden in HACS unless betas are on)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and attach zip
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.target }}
+      # HACS unpacks the zip straight into custom_components/ecoflow_energy,
+      # so the integration's files sit at the top of the archive.
+      - name: Build ecoflow_energy.zip
+        run: |
+          test -f custom_components/ecoflow_energy/manifest.json
+          cd custom_components/ecoflow_energy
+          find . -name '__pycache__' -prune -o -type f -print | sort | zip -q -X ../../ecoflow_energy.zip -@
+          cd ../..
+          unzip -l ecoflow_energy.zip | tail -1
+      - name: Create the release (manual run only)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TARGET: ${{ inputs.target }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          flags=(--target "$TARGET" --title "$TAG" --generate-notes)
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "${flags[@]}" --repo "$GITHUB_REPOSITORY"
+      - name: Attach the zip
+        run: gh release upload "$TAG" ecoflow_energy.zip --clobber --repo "$GITHUB_REPOSITORY"
