@@ -3020,6 +3020,31 @@
       },
       "port_priority_dc_cutoff_soc": {
         "name": "DC Abschaltgrenze"
+      },
+      "system_run_state": {
+        "name": "Systembetriebszustand",
+        "state": {
+          "self_powered": "Eigenverbrauch",
+          "intelligent_plus": "Intelligenter Modus+",
+          "custom": "Benutzerdefiniert",
+          "price_based": "Strompreisanpassung",
+          "backup_charging": "Laden für Notstrom",
+          "phase_detection": "Phasenerkennung",
+          "controlled": "Ferngesteuert",
+          "third_party_controlled": "Von Drittanbieter gesteuert"
+        }
+      },
+      "batt_max_charge_power_w": {
+        "name": "Max. Batterieladeleistung"
+      },
+      "batt_max_discharge_power_w": {
+        "name": "Max. Batterieentladeleistung"
+      },
+      "batt_charge_efficiency_pct": {
+        "name": "Batterie-Ladewirkungsgrad"
+      },
+      "batt_discharge_efficiency_pct": {
+        "name": "Batterie-Entladewirkungsgrad"
       }
     },
     "binary_sensor": {
@@ -3313,6 +3338,9 @@
       },
       "port_priority_dc_limited": {
         "name": "DC nicht wesentlich"
+      },
+      "batt_heating": {
+        "name": "Batterieheizung"
       }
     },
     "switch": {
@@ -3609,6 +3637,9 @@
       },
       "storm_guard": {
         "name": "Sturmwächter"
+      },
+      "ups_switch": {
+        "name": "USV"
       }
     },
     "number": {
@@ -4086,6 +4117,29 @@
             "name": "Entladung durch Backup-Reserve gesperrt"
           }
         }
+      },
+      "light_brightness": {
+        "name": "Lichthelligkeit",
+        "state": {
+          "off": "Aus",
+          "25_percent": "25%",
+          "50_percent": "50%",
+          "75_percent": "75%",
+          "100_percent": "100%"
+        }
+      },
+      "ac_standby_time": {
+        "name": "AC-Anschluss-Standbyzeit",
+        "state": {
+          "30_minutes": "30 min",
+          "1_hour": "1 h",
+          "2_hours": "2 h",
+          "4_hours": "4 h",
+          "6_hours": "6 h",
+          "12_hours": "12 h",
+          "24_hours": "24 h",
+          "never": "Nie"
+        }
       }
     },
     "button": {
@@ -4116,6 +4170,12 @@
         "700": "Ereignis: Gerät im Inselbetrieb",
         "702": "Energiesparmodus",
         "703": "Meldung: EMS-Modul eingeschaltet"
+      }
+    },
+    "schedule_kind": {
+      "options": {
+        "charge": "Laden",
+        "discharge": "Entladen"
       }
     }
   },
@@ -4310,6 +4370,87 @@
     },
     "wallbox_offline": {
       "message": "Die Verbindung zur PowerOcean ist nicht aktiv, daher kann der Wallbox-Befehl nicht gesendet werden."
+    },
+    "schedule_device_not_supported": {
+      "message": "Dieses Gerät ist kein STREAM AC 5000 oder STREAM 5000, auf den diese Integration schreiben kann, oder es ist nicht geladen."
+    },
+    "schedule_not_ready": {
+      "message": "Der Zeitplan wurde noch nicht vom Gerät gelesen. Bitte in einer Minute erneut versuchen."
+    },
+    "schedule_overlap": {
+      "message": "Nichts geändert: Das Fenster überschneidet sich mit Aufgabe {slots}. Zuerst entfernen oder Überlappende Aufgaben ersetzen aktivieren."
+    },
+    "schedule_write_failed": {
+      "message": "Das Gerät hat die Zeitplanänderung nicht bestätigt. Bereits entfernte Aufgaben: {removed}."
+    },
+    "schedule_invalid": {
+      "message": "Nichts geändert: {reason}."
+    }
+  },
+  "services": {
+    "set_stream_schedule_task": {
+      "name": "STREAM-Zeitplanaufgabe setzen",
+      "description": "Fügt einem STREAM AC 5000 oder STREAM 5000 eine tägliche Lade- oder Entladeaufgabe für ein Zeitfenster hinzu oder aktualisiert die Aufgabe dieser Art mit genau diesem Fenster. Das Gerät folgt seinen Aufgaben nur im benutzerdefinierten Modus.",
+      "fields": {
+        "device_id": {
+          "name": "Gerät",
+          "description": "Der STREAM AC 5000 oder STREAM 5000."
+        },
+        "kind": {
+          "name": "Art",
+          "description": "Aus dem Netz laden oder ins Haus entladen."
+        },
+        "start": {
+          "name": "Beginn",
+          "description": "Beginn des Zeitfensters."
+        },
+        "end": {
+          "name": "Ende",
+          "description": "Ende des Zeitfensters, am selben Tag wie der Beginn. 00:00 ist das Tagesende."
+        },
+        "power": {
+          "name": "Leistung",
+          "description": "Lade- oder Entladeleistung in Watt."
+        },
+        "soc_target": {
+          "name": "Ladegrenze",
+          "description": "Ladestand, bei dem die Ladeaufgabe endet. Bei einer Entladeaufgabe ignoriert."
+        },
+        "enabled": {
+          "name": "Aktiviert",
+          "description": "Ob die Aufgabe eingeschaltet ist."
+        },
+        "replace_overlapping": {
+          "name": "Überlappende Aufgaben ersetzen",
+          "description": "Entfernt zuerst jede andere Aufgabe, deren Fenster sich mit diesem überschneidet. Ohne diese Option wird die Aktion bei einer Überschneidung abgelehnt und nichts gesendet."
+        }
+      }
+    },
+    "remove_stream_schedule_tasks": {
+      "name": "STREAM-Zeitplanaufgaben entfernen",
+      "description": "Entfernt alle Aufgaben im Zeitplan eines STREAM AC 5000 oder STREAM 5000, die allen angegebenen Kriterien entsprechen. Mindestens eines ist erforderlich.",
+      "fields": {
+        "device_id": {
+          "name": "Gerät",
+          "description": "Der STREAM AC 5000 oder STREAM 5000."
+        },
+        "slot": {
+          "name": "Aufgabennummer",
+          "description": "Die im Sensor Geplante Aufgaben angezeigte Aufgabennummer."
+        },
+        "kind": {
+          "name": "Art",
+          "description": "Aus dem Netz laden oder ins Haus entladen."
+        },
+        "start": {
+          "name": "Beginn",
+          "description": "Beginn des Zeitfensters."
+        },
+        "end": {
+          "name": "Ende",
+          "description": "Ende des Zeitfensters, am selben Tag wie der Beginn. 00:00 ist das Tagesende."
+        }
+      }
     }
   }
 }

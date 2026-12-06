@@ -8,7 +8,7 @@ Full list of all entities created for the STREAM AC 5000.
 
 **This is not the Stream entity set.** Despite the shared product name, an `ES22` speaks a different protocol from the BK-series Stream devices: it sends none of their telemetry messages and describes power as a flow matrix rather than as individual readings. It therefore has its own device type, parser and entity list. See [Stream](stream.md) for the BK series.
 
-**Totals:** 70 sensors, 2 binary sensors, 2 switches, 7 numbers, 1 select
+**Totals:** 77 sensors, 3 binary sensors, 5 switches, 7 numbers, 3 selects
 
 > Entities marked with *disabled* are available but hidden by default. Enable them in **Settings > Devices > EcoFlow STREAM AC 5000 > Entities** (click the filter icon and show disabled entities).
 
@@ -36,6 +36,12 @@ Full list of all entities created for the STREAM AC 5000.
 | Battery Charge Power | W | - | enabled | Charging power (always >= 0). It is split from Battery Power, so with units linked it is the group figure: this unit plus every linked unit, such as a STREAM Ultra X. This unit's own share is Unit Battery Charge Power above |
 | Battery Discharge Power | W | - | enabled | Discharging power (always >= 0). The group figure with units linked, like Battery Charge Power above. This unit's own share is Unit Battery Discharge Power |
 | Battery Charge/Discharge State | - | diagnostic | disabled | `standby`, `charging` or `discharging` |
+| Charge Time Remaining | min | - | enabled | The time to full, from the system battery summary. The device reports it in every update, also while the battery discharges, when it holds a large figure (often 5938 or 5939 min) rather than nothing. Only the time for the direction the battery is moving in is meaningful, so read it together with Battery Power |
+| Battery Max Charge Power | W | diagnostic | enabled | The most the battery can take right now, from the battery figures the device plans with. Worked out by the device, not a setting: 2550 W on a single unit and 4000 W on one with an expansion battery in the recordings |
+| Battery Max Discharge Power | W | diagnostic | enabled | The most the battery can give right now, from the same figures. 2700 W on a single unit and 4500 W with an expansion battery, and 0 W in every recording taken at the discharge limit |
+| Battery Charge Efficiency | % | diagnostic | disabled | The charge efficiency the device plans with, 99.99% in every recording |
+| Battery Discharge Efficiency | % | diagnostic | disabled | The discharge efficiency the device plans with, 99% in every recording |
+| Discharge Time Remaining | min | - | enabled | The time to empty, from the same summary and with the same behaviour: while the battery charges it holds a large figure rather than nothing |
 
 Battery Voltage, Battery Current, Battery Temp, Max MOSFET Temp, the capacity readings, Battery Cycles, Battery SoH and the cell readings describe the unit's own battery.
 
@@ -89,6 +95,7 @@ The settings that also have a control read back here, so an automation can see w
 | Entity | Unit | Category | Default | Description |
 |:---|:---:|:---:|:---:|:---|
 | Work Mode | - | diagnostic | enabled | `self_powered`, `intelligent_plus` or `custom` |
+| System Run State | - | diagnostic | enabled | What the system is doing, which is not always the mode it was set to: `self_powered`, `intelligent_plus`, `custom`, `price_based`, `backup_charging`, `phase_detection`, `controlled` or `third_party_controlled`. Read-only. In every capture so far it matched Work Mode; the other values have not been seen on a unit yet |
 | Max Charge SoC | % | diagnostic | enabled | Upper SoC limit set in the app |
 | Min Discharge SoC | % | diagnostic | enabled | Lower SoC limit set in the app |
 | Backup Reserve | % | diagnostic | enabled | Reserve level held for a power cut |
@@ -176,6 +183,7 @@ Third-Party Solar Power and the PV strings deliberately have no counter of their
 |:---|:---:|:---:|:---|
 | Backup Reserve | diagnostic | enabled | Whether a reserve is held for a power cut |
 | Backup Socket | diagnostic | enabled | Whether the backup socket is switched on |
+| Battery Heating | diagnostic | enabled | On while the battery heats itself in the cold. Every capture so far reads off; on has not been seen on a unit yet |
 
 ## Numbers
 
@@ -196,6 +204,8 @@ Third-Party Solar Power and the PV strings deliberately have no counter of their
 | Entity | Options | Description |
 |:---|:---|:---|
 | Work Mode | Self-powered, Intelligent Mode+, Custom | The device's operating mode |
+| Light Brightness | Off, 25%, 50%, 75%, 100% | The display brightness, in five steps. *Not from a recorded write*, see below. Category: config |
+| AC Port Standby Time | 30 min, 1 h, 2 h, 4 h, 6 h, 12 h, 24 h, Never | How long the AC port waits before switching off. *Not from a recorded write*, see below. Category: config |
 
 ## Switches
 
@@ -203,8 +213,92 @@ Third-Party Solar Power and the PV strings deliberately have no counter of their
 |:---|:---|
 | Backup Reserve | Whether a reserve is held back for a power cut. Writes the on/off flag together with the level, since the device holds both in one field |
 | Backup Socket | The app's backup socket control |
+| X-Boost | X-Boost on the AC port, which lets it output above the rated power. *Not from a recorded write*, see below. Category: config |
+| UPS | UPS on the AC port, which switches to battery within milliseconds in a grid outage. *Not from a recorded write*, see below. Category: config |
+| Feed-in Control | Feed-in allowed (on) or blocked (off). The device stores this as a limit flag, so off here is the limit switched on. *Not from a recorded write*, see below. Category: config |
 | Scheduled Charge Task N | One switch per charge task, created as the unit reports the task, so these are not counted in the totals above. See [Scheduled Task switches](#scheduled-task-switches) |
 | Scheduled Discharge Task N | The same for each discharge task |
+
+### Controls not from a recorded write
+
+X-Boost, UPS, Feed-in Control, Light Brightness and AC Port Standby Time differ from every other control on this page. The others each rebuild a frame recorded while that setting was changed on a real unit. These five use the same envelope and command as the recorded writes, but no recording of them being changed exists yet.
+
+What is confirmed is the reading side: each setting reads back under the field it is written to, and every one of those readbacks is in the recordings on file, with values from the option lists above (the brightness levels 0, 1, 2 and 7, standby times of 30 min and never, UPS on one unit). Whether the device takes each write has not been seen. If a write does nothing, the entity goes back to the device's reading on the next report. A recording of one of them being changed would settle it.
+
+## Actions
+
+Two actions edit the charge and discharge schedule itself, task by task, so an automation can plan the day. They work on any STREAM AC 5000 or STREAM 5000 whose controls are enabled, in Enhanced Mode. The device follows its tasks only in Custom mode, so set Work Mode to Custom as well; an action taken in another mode is accepted and logged with a warning.
+
+### `ecoflow_energy.set_stream_schedule_task`
+
+Adds a daily task for a time window, or updates the task of the same kind already set for exactly that window (its power, charge limit and on/off, keeping its repeat).
+
+| Field | Required | Description |
+|:---|:---:|:---|
+| `device_id` | yes | The STREAM AC 5000 or STREAM 5000 |
+| `kind` | yes | `charge` (from the grid) or `discharge` (to the home) |
+| `start`, `end` | yes | The window, for example `"02:00"` and `"05:00"`. The end must be later on the same day; `"00:00"` as the end means the end of the day and is stored as 23:59. Split a window across midnight into two tasks |
+| `power` | yes | Watts, 0 to 2500 |
+| `soc_target` | no | Charge limit in %, default 100. Ignored for a discharge task |
+| `enabled` | no | Default on |
+| `replace_overlapping` | no | Default off. Any other task whose window overlaps would leave the device acting on neither, so an overlap refuses the action and nothing is sent. With this on, the overlapping tasks are removed first |
+
+The response holds `updated_slot`: the number of the task updated, or empty for a task added. The device chooses the number of an added task, and the Scheduled Tasks sensor shows it within seconds.
+
+### `ecoflow_energy.remove_stream_schedule_tasks`
+
+Removes every task that matches all of the fields given: `slot` (the number in the Scheduled Tasks sensor), `kind`, `start` and `end`. At least one is required, so an action with no criteria cannot clear the whole schedule. The response holds `removed_slots`.
+
+### Example: charge while the electricity price is low
+
+This charges at 2000 W for the current hour whenever the price drops below 0.10 per kWh, and removes the charge tasks again when it rises above it. Replace `sensor.electricity_price`, the threshold, the Work Mode select and the device with your own.
+
+```yaml
+automation:
+  - alias: "STREAM: charge while the price is low"
+    mode: queued
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.electricity_price
+        below: 0.10
+        id: cheap
+      - trigger: numeric_state
+        entity_id: sensor.electricity_price
+        above: 0.10
+        id: expensive
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: cheap
+            sequence:
+              - action: select.select_option
+                target:
+                  entity_id: select.YOUR_STREAM_WORK_MODE
+                data:
+                  option: custom
+              - action: ecoflow_energy.set_stream_schedule_task
+                data:
+                  device_id: YOUR_STREAM_DEVICE_ID
+                  kind: charge
+                  start: "{{ now().strftime('%H:00') }}"
+                  end: "{{ '00:00' if now().hour == 23 else (now() + timedelta(hours=1)).strftime('%H:00') }}"
+                  power: 2000
+                  soc_target: 100
+                  replace_overlapping: true
+          - conditions:
+              - condition: trigger
+                id: expensive
+            sequence:
+              - action: ecoflow_energy.remove_stream_schedule_tasks
+                data:
+                  device_id: YOUR_STREAM_DEVICE_ID
+                  kind: charge
+```
+
+`replace_overlapping` lets the hourly charge window replace whatever task covered that hour. Leave it off if you keep tasks of your own that the automation must never remove; the action then refuses rather than touching them. For a price sensor that changes every hour, a time pattern trigger every hour with a condition on the price does the same and also extends the window into the next cheap hour.
+
+Like the power numbers, these actions write the task format recorded from a real unit. The charge power of a task has not been shown to limit a grid charge (see [the charge setpoint](#whether-a-smart-meter-is-linked-changes-what-the-controls-mean)); Max Grid Input Power is the setting that does.
 
 ## Driving this battery from an optimiser
 

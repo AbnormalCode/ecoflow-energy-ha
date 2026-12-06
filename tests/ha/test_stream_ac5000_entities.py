@@ -343,7 +343,11 @@ class TestStreamAC5000EntitySet:
     async def test_binary_sensor(self, hass: HomeAssistant) -> None:
         keys = await _setup_keys(hass, binary_sensor_setup)
 
-        assert keys == {"backup_reserve_enabled", "backup_socket_enabled"}
+        assert keys == {
+            "backup_reserve_enabled",
+            "backup_socket_enabled",
+            "batt_heating",
+        }
 
     async def test_controls(self, hass: HomeAssistant) -> None:
         assert await _setup_keys(hass, number_setup) == {
@@ -355,10 +359,15 @@ class TestStreamAC5000EntitySet:
             "max_grid_output_power_w",
             "max_grid_input_power_w",
         }
-        assert await _setup_keys(hass, select_setup) == {"work_mode"}
+        assert await _setup_keys(hass, select_setup) == {
+            "work_mode",
+            "light_brightness",
+            "ac_standby_time",
+        }
 
     async def test_switches(self, hass: HomeAssistant) -> None:
-        """Both were captured from the app, so both are writable.
+        """The two backup switches rebuild recorded writes; the three
+        settings switches do not.
 
         Enhanced Mode only, like every other control here, which is what this
         entry is.
@@ -366,6 +375,9 @@ class TestStreamAC5000EntitySet:
         assert await _setup_keys(hass, switch_setup) == {
             "backup_reserve_switch",
             "backup_socket_switch",
+            "xboost_switch",
+            "ups_switch",
+            "feed_in_control_switch",
         }
 
 
@@ -408,7 +420,11 @@ class TestStreamAC5000Definitions:
         # since AC Grid Connection Power (`f50.1.7`), 65 since Scheduled Tasks
         # (#681).
         # 66 since Third-Party Solar Energy for the Dual CT solar clamp (#596).
-        assert len(STREAMAC5000_SENSORS) == 70
+        # 73 since System Run State and the two battery card times (`f43`,
+        # `f44.6`, `f44.7`). 77 since
+        # the battery's max charge/discharge power and efficiencies (`f33.1`
+        # to `f33.4`).
+        assert len(STREAMAC5000_SENSORS) == 77
         # 8 since the Dual CT solar clamp counter (#596).
         assert len(STREAMAC5000_POWER_TO_ENERGY) == 9
 

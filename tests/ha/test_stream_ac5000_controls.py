@@ -1462,3 +1462,85 @@ class TestGridInputPower:
         entity = _number(coordinator, "max_grid_input_power_w")
 
         assert entity.native_max_value == 2600
+
+
+class TestSettingsControls:
+    """The five settings controls not rebuilt from a recorded write.
+
+    Their frames are checked byte for byte in
+    `tests/test_stream_ac5000_settings.py`; these cover the entity side: each
+    one reaches the wire on the right config field and seeds what it sent.
+    """
+
+    @pytest.mark.parametrize(
+        ("key", "field", "subfield", "turn_on", "wire", "state_key", "seeded"),
+        [
+            ("xboost_switch", 23, 5, True, 1, "xboost_enabled", True),
+            ("ups_switch", 23, 6, False, 0, "ups_enabled", False),
+            # The wire flag is a limit, so allowing feed-in sends 0.
+            ("feed_in_control_switch", 10, 3, True, 0, "feed_in_control_enabled", True),
+        ],
+    )
+    async def test_switch(
+        self,
+        hass: HomeAssistant,
+        enhanced_config_entry: MockConfigEntry,
+        key: str,
+        field: int,
+        subfield: int,
+        turn_on: bool,
+        wire: int,
+        state_key: str,
+        seeded: bool,
+    ) -> None:
+        coordinator = _coordinator(hass, enhanced_config_entry)
+        entity = _switch(coordinator, key)
+
+        if turn_on:
+            await entity.async_turn_on()
+        else:
+            await entity.async_turn_off()
+
+        header, pdata = _sent(coordinator)
+        assert (int(header["cmd_func"]), int(header["cmd_id"])) == (254, 38)
+        assert _config_field(pdata) == field
+        assert pdata.endswith(bytes([subfield << 3, wire]))
+        assert coordinator.data[state_key] is seeded
+
+    async def test_brightness_select_sends_the_device_level(
+        self, hass: HomeAssistant, enhanced_config_entry: MockConfigEntry
+    ) -> None:
+        coordinator = _coordinator(hass, enhanced_config_entry)
+        entity = _select(coordinator, "light_brightness")
+
+        await entity.async_select_option("75_percent")
+
+        _, pdata = _sent(coordinator)
+        assert _config_field(pdata) == 5
+        assert pdata.endswith(bytes([0x08, 4]))
+        assert coordinator.data["light_brightness_level"] == 4
+
+    async def test_standby_select_sends_milliseconds(
+        self, hass: HomeAssistant, enhanced_config_entry: MockConfigEntry
+    ) -> None:
+        coordinator = _coordinator(hass, enhanced_config_entry)
+        entity = _select(coordinator, "ac_standby_time")
+
+        await entity.async_select_option("2_hours")
+
+        _, pdata = _sent(coordinator)
+        assert _config_field(pdata) == 31
+        assert pdata.endswith(encode_field_varint(1, 120 * 60_000))
+        assert coordinator.data["ac_standby_time_min"] == 120
+
+    async def test_a_failed_write_raises_and_seeds_nothing(
+        self, hass: HomeAssistant, enhanced_config_entry: MockConfigEntry
+    ) -> None:
+        coordinator = _coordinator(hass, enhanced_config_entry)
+        coordinator.async_send_proto_set_command = AsyncMock(return_value=False)
+        entity = _switch(coordinator, "xboost_switch")
+
+        with pytest.raises(HomeAssistantError):
+            await entity.async_turn_on()
+
+        assert "xboost_enabled" not in coordinator.data

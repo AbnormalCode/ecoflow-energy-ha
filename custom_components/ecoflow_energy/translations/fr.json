@@ -3020,6 +3020,31 @@
       },
       "port_priority_dc_cutoff_soc": {
         "name": "Niveau de coupure DC"
+      },
+      "system_run_state": {
+        "name": "État de fonctionnement du système",
+        "state": {
+          "self_powered": "Auto-alimenté",
+          "intelligent_plus": "Mode intelligent+",
+          "custom": "Personnalisé",
+          "price_based": "Tâches selon le tarif",
+          "backup_charging": "Charge pour le secours",
+          "phase_detection": "Détection de phase",
+          "controlled": "Contrôlé",
+          "third_party_controlled": "Contrôlé par un tiers"
+        }
+      },
+      "batt_max_charge_power_w": {
+        "name": "Puissance de charge max. de la batterie"
+      },
+      "batt_max_discharge_power_w": {
+        "name": "Puissance de décharge max. de la batterie"
+      },
+      "batt_charge_efficiency_pct": {
+        "name": "Rendement de charge de la batterie"
+      },
+      "batt_discharge_efficiency_pct": {
+        "name": "Rendement de décharge de la batterie"
       }
     },
     "binary_sensor": {
@@ -3313,6 +3338,9 @@
       },
       "port_priority_dc_limited": {
         "name": "DC non essentiel"
+      },
+      "batt_heating": {
+        "name": "Chauffage de la batterie"
       }
     },
     "switch": {
@@ -3609,6 +3637,9 @@
       },
       "storm_guard": {
         "name": "Storm Guard"
+      },
+      "ups_switch": {
+        "name": "Onduleur (UPS)"
       }
     },
     "number": {
@@ -4086,6 +4117,29 @@
             "name": "Décharge bloquée par la réserve de secours"
           }
         }
+      },
+      "light_brightness": {
+        "name": "Luminosité du voyant",
+        "state": {
+          "off": "Éteint",
+          "25_percent": "25%",
+          "50_percent": "50%",
+          "75_percent": "75%",
+          "100_percent": "100%"
+        }
+      },
+      "ac_standby_time": {
+        "name": "Délai de veille du port CA",
+        "state": {
+          "30_minutes": "30 min",
+          "1_hour": "1 h",
+          "2_hours": "2 h",
+          "4_hours": "4 h",
+          "6_hours": "6 h",
+          "12_hours": "12 h",
+          "24_hours": "24 h",
+          "never": "Jamais"
+        }
       }
     },
     "button": {
@@ -4116,6 +4170,12 @@
         "700": "Device off-grid event",
         "702": "Low power mode",
         "703": "EMS module power-on notification"
+      }
+    },
+    "schedule_kind": {
+      "options": {
+        "charge": "Charge",
+        "discharge": "Décharge"
       }
     }
   },
@@ -4310,6 +4370,87 @@
     },
     "wallbox_offline": {
       "message": "La connexion du PowerOcean n'est pas active, la commande de la borne de recharge ne peut donc pas être envoyée."
+    },
+    "schedule_device_not_supported": {
+      "message": "Cet appareil n'est pas un STREAM AC 5000 ou STREAM 5000 sur lequel cette intégration peut écrire, ou il n'est pas chargé."
+    },
+    "schedule_not_ready": {
+      "message": "Le planning n'a pas encore été lu depuis l'appareil. Réessayez dans une minute."
+    },
+    "schedule_overlap": {
+      "message": "Rien n'a été modifié : la plage chevauche la tâche {slots}. Supprimez-la d'abord ou activez Remplacer les tâches qui se chevauchent."
+    },
+    "schedule_write_failed": {
+      "message": "L'appareil n'a pas confirmé la modification du planning. Tâches déjà supprimées : {removed}."
+    },
+    "schedule_invalid": {
+      "message": "Rien n'a été modifié : {reason}."
+    }
+  },
+  "services": {
+    "set_stream_schedule_task": {
+      "name": "Définir une tâche du planning STREAM",
+      "description": "Ajoute une tâche quotidienne de charge ou de décharge à un STREAM AC 5000 ou STREAM 5000 pour une plage horaire, ou met à jour la tâche de ce type déjà définie pour exactement cette plage. L'appareil ne suit ses tâches qu'en mode personnalisé.",
+      "fields": {
+        "device_id": {
+          "name": "Appareil",
+          "description": "Le STREAM AC 5000 ou STREAM 5000."
+        },
+        "kind": {
+          "name": "Type",
+          "description": "Charger depuis le réseau ou décharger vers la maison."
+        },
+        "start": {
+          "name": "Début",
+          "description": "Début de la plage."
+        },
+        "end": {
+          "name": "Fin",
+          "description": "Fin de la plage, le même jour que le début. 00:00 correspond à la fin de la journée."
+        },
+        "power": {
+          "name": "Puissance",
+          "description": "Puissance de charge ou de décharge en watts."
+        },
+        "soc_target": {
+          "name": "Limite de charge",
+          "description": "Niveau de charge auquel la tâche de charge s'arrête. Ignoré pour une tâche de décharge."
+        },
+        "enabled": {
+          "name": "Activée",
+          "description": "Indique si la tâche est activée."
+        },
+        "replace_overlapping": {
+          "name": "Remplacer les tâches qui se chevauchent",
+          "description": "Supprime d'abord toute autre tâche dont la plage chevauche celle-ci. Sans cette option, un chevauchement refuse l'action et rien n'est envoyé."
+        }
+      }
+    },
+    "remove_stream_schedule_tasks": {
+      "name": "Supprimer des tâches du planning STREAM",
+      "description": "Supprime toutes les tâches du planning d'un STREAM AC 5000 ou STREAM 5000 qui correspondent à tous les critères indiqués. Au moins un critère est requis.",
+      "fields": {
+        "device_id": {
+          "name": "Appareil",
+          "description": "Le STREAM AC 5000 ou STREAM 5000."
+        },
+        "slot": {
+          "name": "Numéro de tâche",
+          "description": "Le numéro de tâche affiché par le capteur Tâches planifiées."
+        },
+        "kind": {
+          "name": "Type",
+          "description": "Charger depuis le réseau ou décharger vers la maison."
+        },
+        "start": {
+          "name": "Début",
+          "description": "Début de la plage."
+        },
+        "end": {
+          "name": "Fin",
+          "description": "Fin de la plage, le même jour que le début. 00:00 correspond à la fin de la journée."
+        }
+      }
     }
   }
 }

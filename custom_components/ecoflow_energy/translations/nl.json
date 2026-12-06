@@ -3020,6 +3020,31 @@
       },
       "port_priority_dc_cutoff_soc": {
         "name": "DC-afschakelniveau"
+      },
+      "system_run_state": {
+        "name": "Systeembedrijfsstatus",
+        "state": {
+          "self_powered": "Zelfvoorzienend",
+          "intelligent_plus": "Intelligente modus+",
+          "custom": "Aangepast",
+          "price_based": "Taken op basis van tarief",
+          "backup_charging": "Laden voor noodstroom",
+          "phase_detection": "Fasedetectie",
+          "controlled": "Aangestuurd",
+          "third_party_controlled": "Aangestuurd door derden"
+        }
+      },
+      "batt_max_charge_power_w": {
+        "name": "Max. laadvermogen batterij"
+      },
+      "batt_max_discharge_power_w": {
+        "name": "Max. ontlaadvermogen batterij"
+      },
+      "batt_charge_efficiency_pct": {
+        "name": "Laadrendement batterij"
+      },
+      "batt_discharge_efficiency_pct": {
+        "name": "Ontlaadrendement batterij"
       }
     },
     "binary_sensor": {
@@ -3313,6 +3338,9 @@
       },
       "port_priority_dc_limited": {
         "name": "DC niet-essentieel"
+      },
+      "batt_heating": {
+        "name": "Batterijverwarming"
       }
     },
     "switch": {
@@ -3609,6 +3637,9 @@
       },
       "storm_guard": {
         "name": "Stormbescherming"
+      },
+      "ups_switch": {
+        "name": "UPS"
       }
     },
     "number": {
@@ -4086,6 +4117,29 @@
             "name": "Ontladen geblokkeerd door back-upreserve"
           }
         }
+      },
+      "light_brightness": {
+        "name": "Lichthelderheid",
+        "state": {
+          "off": "Uit",
+          "25_percent": "25%",
+          "50_percent": "50%",
+          "75_percent": "75%",
+          "100_percent": "100%"
+        }
+      },
+      "ac_standby_time": {
+        "name": "Stand-bytijd AC-poort",
+        "state": {
+          "30_minutes": "30 min",
+          "1_hour": "1 u",
+          "2_hours": "2 u",
+          "4_hours": "4 u",
+          "6_hours": "6 u",
+          "12_hours": "12 u",
+          "24_hours": "24 u",
+          "never": "Nooit"
+        }
       }
     },
     "button": {
@@ -4116,6 +4170,12 @@
         "700": "Device off-grid event",
         "702": "Low power mode",
         "703": "EMS module power-on notification"
+      }
+    },
+    "schedule_kind": {
+      "options": {
+        "charge": "Laden",
+        "discharge": "Ontladen"
       }
     }
   },
@@ -4310,6 +4370,87 @@
     },
     "wallbox_offline": {
       "message": "De verbinding van de PowerOcean is niet actief, dus de opdracht voor de laadpaal kan niet worden verzonden."
+    },
+    "schedule_device_not_supported": {
+      "message": "Dit apparaat is geen STREAM AC 5000 of STREAM 5000 waarnaar deze integratie kan schrijven, of het is niet geladen."
+    },
+    "schedule_not_ready": {
+      "message": "Het schema is nog niet van het apparaat gelezen. Probeer het over een minuut opnieuw."
+    },
+    "schedule_overlap": {
+      "message": "Niets gewijzigd: het tijdvak overlapt met taak {slots}. Verwijder die eerst of schakel Overlappende taken vervangen in."
+    },
+    "schedule_write_failed": {
+      "message": "Het apparaat heeft de schemawijziging niet bevestigd. Al verwijderde taken: {removed}."
+    },
+    "schedule_invalid": {
+      "message": "Niets gewijzigd: {reason}."
+    }
+  },
+  "services": {
+    "set_stream_schedule_task": {
+      "name": "STREAM-schemataak instellen",
+      "description": "Voegt aan een STREAM AC 5000 of STREAM 5000 een dagelijkse laad- of ontlaadtaak toe voor een tijdvak, of werkt de taak van dat soort bij die al precies voor dat tijdvak is ingesteld. Het apparaat volgt zijn taken alleen in de aangepaste modus.",
+      "fields": {
+        "device_id": {
+          "name": "Apparaat",
+          "description": "De STREAM AC 5000 of STREAM 5000."
+        },
+        "kind": {
+          "name": "Soort",
+          "description": "Laden van het net of ontladen naar het huis."
+        },
+        "start": {
+          "name": "Begin",
+          "description": "Begin van het tijdvak."
+        },
+        "end": {
+          "name": "Einde",
+          "description": "Einde van het tijdvak, op dezelfde dag als het begin. 00:00 is het einde van de dag."
+        },
+        "power": {
+          "name": "Vermogen",
+          "description": "Laad- of ontlaadvermogen in watt."
+        },
+        "soc_target": {
+          "name": "Laadlimiet",
+          "description": "Laadniveau waarop de laadtaak stopt. Genegeerd bij een ontlaadtaak."
+        },
+        "enabled": {
+          "name": "Ingeschakeld",
+          "description": "Of de taak is ingeschakeld."
+        },
+        "replace_overlapping": {
+          "name": "Overlappende taken vervangen",
+          "description": "Verwijdert eerst elke andere taak waarvan het tijdvak hiermee overlapt. Zonder deze optie wordt de actie bij een overlap geweigerd en wordt niets verzonden."
+        }
+      }
+    },
+    "remove_stream_schedule_tasks": {
+      "name": "STREAM-schemataken verwijderen",
+      "description": "Verwijdert alle taken in het schema van een STREAM AC 5000 of STREAM 5000 die aan alle opgegeven criteria voldoen. Minstens één is vereist.",
+      "fields": {
+        "device_id": {
+          "name": "Apparaat",
+          "description": "De STREAM AC 5000 of STREAM 5000."
+        },
+        "slot": {
+          "name": "Taaknummer",
+          "description": "Het taaknummer dat de sensor Geplande taken toont."
+        },
+        "kind": {
+          "name": "Soort",
+          "description": "Laden van het net of ontladen naar het huis."
+        },
+        "start": {
+          "name": "Begin",
+          "description": "Begin van het tijdvak."
+        },
+        "end": {
+          "name": "Einde",
+          "description": "Einde van het tijdvak, op dezelfde dag als het begin. 00:00 is het einde van de dag."
+        }
+      }
     }
   }
 }

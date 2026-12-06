@@ -329,12 +329,55 @@ _ES22_FIELD_MAP: dict[tuple[int, int], dict[str, tuple[str, str, float]]] = {
         # tests/test_stream_5000.py, which recomputes it and the count above
         # from the fixtures rather than trusting this comment.
         "10.6": ("_grid_output_ceiling_w", _TYPE_INT, 1),
+        # `f10.3` is the feed-in limit flag: 1 blocks feed-in, 0 allows it.
+        # Published inverted as
+        # `feed_in_control_enabled`, the key the Stream's switch of the same
+        # name uses, so on means feed-in is allowed on both.
+        "10.3": ("_feed_limit_raw", _TYPE_INT, 1),
         "25": ("_work_mode_raw", _TYPE_INT, 1),
+        # Device settings:
+        # `f5.1` the light brightness level (0, 1, 2, 4 or 7 for 0 to 100%),
+        # `f31.1` the AC port standby time in milliseconds (0 for never),
+        # `f23.5` X-Boost and `f23.6` UPS.
+        "5.1": ("light_brightness_level", _TYPE_INT, 1),
+        "31.1": ("_ac_standby_ms", _TYPE_INT, 1),
+        "23.5": ("_xboost_raw", _TYPE_INT, 1),
+        "23.6": ("_ups_raw", _TYPE_INT, 1),
         # The app's backup socket control, written on config field 19.
         "19.1": ("_backup_socket_enabled_raw", _TYPE_INT, 1),
         "30.1": ("_backup_reserve_enabled_raw", _TYPE_INT, 1),
         "30.2": ("backup_reserve_pct", _TYPE_INT, 1),
+        # `f33` holds the battery figures the device plans with. `.1` and `.2`
+        # are the most the battery can take and give right now: not fixed
+        # ratings, since the discharge figure reads 0 in every
+        # capture taken at the discharge limit (1% and 5% SoC) and 2700 W
+        # otherwise on a single unit, 4500 W on a unit with an expansion
+        # battery. `.3` and `.4` are the charge and discharge efficiency as a
+        # fraction (0.9999 and 0.99 in every capture), published in percent.
+        "33.1": ("batt_max_charge_power_w", _TYPE_FLOAT, 1),
+        "33.2": ("batt_max_discharge_power_w", _TYPE_FLOAT, 1),
+        "33.3": ("batt_charge_efficiency_pct", _TYPE_FLOAT, 100),
+        "33.4": ("batt_discharge_efficiency_pct", _TYPE_FLOAT, 100),
         "33.6": ("soc_precise_pct", _TYPE_FLOAT, 1),
+        # `f43` is what the system is actually doing, as opposed to the mode
+        # it was set to on `f25`, with the values in `_RUN_STATE`. The device
+        # sends it explicitly even when it is zero: every get-all in the
+        # fixtures carries it, beside `f25`, and the two captures in
+        # self-powered mode carry it as 0.
+        "43": ("_run_state_raw", _TYPE_INT, 1),
+        # `f44` is the system battery summary. `.3` is 1 while the pack heats
+        # itself. `.6` and `.7` are the times to empty and to full in
+        # minutes. Checked against the
+        # fixtures: a unit charging at 218 W with 2813 Wh to go reads 767 min
+        # on `.7` (12.9 h, the same figure), and one discharging at 338 W with
+        # 3250 Wh left reads 575 min on `.6`. The device reports both at once,
+        # and the one for the other direction holds a large figure (5938 or
+        # 5939 min on most frames, but not always) rather than going away, so
+        # both are published as sent and which one to show is left to the
+        # reader.
+        "44.3": ("_batt_heating_raw", _TYPE_INT, 1),
+        "44.6": ("dsg_remain_time_min", _TYPE_INT, 1),
+        "44.7": ("chg_remain_time_min", _TYPE_INT, 1),
         # `f33.7` and `f33.8` are a third copy of the SoC limits, reading 90
         # and 20 in the same get-all that carries them on `32/2` and on `f29`.
         # Deliberately unmapped: `32/2` is the source, and this file has
@@ -630,6 +673,20 @@ _WORK_MODE = {
     0: "self_powered",
     1: "intelligent_plus",
     2: "custom",
+}
+
+# `f43`, the system run state. 3 is the price-based tasks mode, which is only
+# ever reported, never written. Values outside the table decode to None, as
+# work mode does.
+_RUN_STATE = {
+    0: "self_powered",
+    1: "intelligent_plus",
+    2: "custom",
+    3: "price_based",
+    4: "backup_charging",
+    5: "phase_detection",
+    6: "controlled",
+    7: "third_party_controlled",
 }
 
 
@@ -1196,6 +1253,30 @@ def _finalize(parsed: dict[str, Any]) -> dict[str, Any]:
     work_mode_raw = result.pop("_work_mode_raw", None)
     if isinstance(work_mode_raw, int):
         result["work_mode"] = _WORK_MODE.get(work_mode_raw)
+
+    run_state_raw = result.pop("_run_state_raw", None)
+    if isinstance(run_state_raw, int):
+        result["system_run_state"] = _RUN_STATE.get(run_state_raw)
+
+    feed_limit_raw = result.pop("_feed_limit_raw", None)
+    if isinstance(feed_limit_raw, int):
+        result["feed_in_control_enabled"] = not feed_limit_raw
+
+    standby_ms = result.pop("_ac_standby_ms", None)
+    if isinstance(standby_ms, int):
+        result["ac_standby_time_min"] = standby_ms // 60_000
+
+    for raw_key, key in (
+        ("_xboost_raw", "xboost_enabled"),
+        ("_ups_raw", "ups_enabled"),
+    ):
+        raw = result.pop(raw_key, None)
+        if isinstance(raw, int):
+            result[key] = bool(raw)
+
+    heating_raw = result.pop("_batt_heating_raw", None)
+    if isinstance(heating_raw, int):
+        result["batt_heating"] = bool(heating_raw)
 
     backup_raw = result.pop("_backup_reserve_enabled_raw", None)
     if isinstance(backup_raw, int):

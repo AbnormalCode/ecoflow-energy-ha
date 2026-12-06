@@ -615,7 +615,7 @@ class EcoFlowSwitch(
     # raise_set_unsupported always raises, ruff's RET503 does not see it
     # across the import from entity.py.
     async def _async_set_stream_ac5000(self, turn_on: bool) -> bool:  # noqa: RET503
-        """Send one of the two STREAM AC 5000 switches as a config write.
+        """Send one of the STREAM AC 5000 switches as a config write.
 
         Both halves go out through the coordinator so they queue behind any
         other config write to this device rather than beside it.
@@ -624,6 +624,16 @@ class EcoFlowSwitch(
 
         if key == "backup_socket_switch":
             return await self.coordinator.async_set_stream_ac5000_backup_socket(turn_on)
+
+        setting = {
+            "xboost_switch": "xboost",
+            "ups_switch": "ups",
+            "feed_in_control_switch": "feed_in",
+        }.get(key)
+        if setting is not None:
+            return await self.coordinator.async_set_stream_ac5000_setting(
+                setting, turn_on
+            )
 
         if key == "backup_reserve_switch":
             # Config field 30 holds the on/off and the reserve level, so the

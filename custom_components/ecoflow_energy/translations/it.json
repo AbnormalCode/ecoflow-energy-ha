@@ -3020,6 +3020,31 @@
       },
       "port_priority_dc_cutoff_soc": {
         "name": "Livello di distacco DC"
+      },
+      "system_run_state": {
+        "name": "Stato di funzionamento del sistema",
+        "state": {
+          "self_powered": "Autoalimentata",
+          "intelligent_plus": "Modalità intelligente+",
+          "custom": "Personalizzata",
+          "price_based": "Attività in base alla tariffa",
+          "backup_charging": "Ricarica per backup",
+          "phase_detection": "Rilevamento fase",
+          "controlled": "Controllata",
+          "third_party_controlled": "Controllata da terzi"
+        }
+      },
+      "batt_max_charge_power_w": {
+        "name": "Potenza massima di carica batteria"
+      },
+      "batt_max_discharge_power_w": {
+        "name": "Potenza massima di scarica batteria"
+      },
+      "batt_charge_efficiency_pct": {
+        "name": "Efficienza di carica batteria"
+      },
+      "batt_discharge_efficiency_pct": {
+        "name": "Efficienza di scarica batteria"
       }
     },
     "binary_sensor": {
@@ -3313,6 +3338,9 @@
       },
       "port_priority_dc_limited": {
         "name": "DC non essenziale"
+      },
+      "batt_heating": {
+        "name": "Riscaldamento batteria"
       }
     },
     "switch": {
@@ -3609,6 +3637,9 @@
       },
       "storm_guard": {
         "name": "Storm Guard"
+      },
+      "ups_switch": {
+        "name": "UPS"
       }
     },
     "number": {
@@ -4086,6 +4117,29 @@
             "name": "Scarica bloccata dalla riserva di backup"
           }
         }
+      },
+      "light_brightness": {
+        "name": "Luminosità luce",
+        "state": {
+          "off": "Spenta",
+          "25_percent": "25%",
+          "50_percent": "50%",
+          "75_percent": "75%",
+          "100_percent": "100%"
+        }
+      },
+      "ac_standby_time": {
+        "name": "Tempo di standby della porta CA",
+        "state": {
+          "30_minutes": "30 min",
+          "1_hour": "1 h",
+          "2_hours": "2 h",
+          "4_hours": "4 h",
+          "6_hours": "6 h",
+          "12_hours": "12 h",
+          "24_hours": "24 h",
+          "never": "Mai"
+        }
       }
     },
     "button": {
@@ -4116,6 +4170,12 @@
         "700": "Device off-grid event",
         "702": "Low power mode",
         "703": "EMS module power-on notification"
+      }
+    },
+    "schedule_kind": {
+      "options": {
+        "charge": "Carica",
+        "discharge": "Scarica"
       }
     }
   },
@@ -4310,6 +4370,87 @@
     },
     "wallbox_offline": {
       "message": "La connessione del PowerOcean non è attiva, quindi il comando per la wallbox non può essere inviato."
+    },
+    "schedule_device_not_supported": {
+      "message": "Questo dispositivo non è uno STREAM AC 5000 o STREAM 5000 su cui questa integrazione può scrivere, oppure non è caricato."
+    },
+    "schedule_not_ready": {
+      "message": "La programmazione non è ancora stata letta dal dispositivo. Riprova tra un minuto."
+    },
+    "schedule_overlap": {
+      "message": "Nessuna modifica: la fascia si sovrappone all'attività {slots}. Rimuovila prima o attiva Sostituisci attività sovrapposte."
+    },
+    "schedule_write_failed": {
+      "message": "Il dispositivo non ha confermato la modifica della programmazione. Attività già rimosse: {removed}."
+    },
+    "schedule_invalid": {
+      "message": "Nessuna modifica: {reason}."
+    }
+  },
+  "services": {
+    "set_stream_schedule_task": {
+      "name": "Imposta attività di programmazione STREAM",
+      "description": "Aggiunge a uno STREAM AC 5000 o STREAM 5000 un'attività giornaliera di carica o scarica per una fascia oraria, oppure aggiorna l'attività di quel tipo già impostata esattamente per quella fascia. Il dispositivo segue le attività solo in modalità personalizzata.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo",
+          "description": "Lo STREAM AC 5000 o STREAM 5000."
+        },
+        "kind": {
+          "name": "Tipo",
+          "description": "Caricare dalla rete o scaricare verso la casa."
+        },
+        "start": {
+          "name": "Inizio",
+          "description": "Inizio della fascia."
+        },
+        "end": {
+          "name": "Fine",
+          "description": "Fine della fascia, nello stesso giorno dell'inizio. 00:00 indica la fine della giornata."
+        },
+        "power": {
+          "name": "Potenza",
+          "description": "Potenza di carica o scarica in watt."
+        },
+        "soc_target": {
+          "name": "Limite di carica",
+          "description": "Stato di carica a cui l'attività di carica si ferma. Ignorato per un'attività di scarica."
+        },
+        "enabled": {
+          "name": "Attivata",
+          "description": "Se l'attività è attiva."
+        },
+        "replace_overlapping": {
+          "name": "Sostituisci attività sovrapposte",
+          "description": "Rimuove prima ogni altra attività la cui fascia si sovrappone a questa. Senza questa opzione, una sovrapposizione rifiuta l'azione e non viene inviato nulla."
+        }
+      }
+    },
+    "remove_stream_schedule_tasks": {
+      "name": "Rimuovi attività di programmazione STREAM",
+      "description": "Rimuove tutte le attività della programmazione di uno STREAM AC 5000 o STREAM 5000 che corrispondono a tutti i criteri indicati. È richiesto almeno un criterio.",
+      "fields": {
+        "device_id": {
+          "name": "Dispositivo",
+          "description": "Lo STREAM AC 5000 o STREAM 5000."
+        },
+        "slot": {
+          "name": "Numero attività",
+          "description": "Il numero di attività mostrato dal sensore Attività programmate."
+        },
+        "kind": {
+          "name": "Tipo",
+          "description": "Caricare dalla rete o scaricare verso la casa."
+        },
+        "start": {
+          "name": "Inizio",
+          "description": "Inizio della fascia."
+        },
+        "end": {
+          "name": "Fine",
+          "description": "Fine della fascia, nello stesso giorno dell'inizio. 00:00 indica la fine della giornata."
+        }
+      }
     }
   }
 }

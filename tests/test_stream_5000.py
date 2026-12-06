@@ -331,10 +331,19 @@ class TestControlStateCoverage:
         """Not a model difference: no capture on file changed one of them."""
         everything = self._states_reported(*self.ES21_FIXTURES, *self.ES22_FIXTURES)
 
+        # The five settings controls not from a recorded write are here for
+        # a different reason: their entity keys are not the keys they read
+        # back under, so this key comparison cannot see them. Their readbacks
+        # are on file, see tests/test_stream_ac5000_settings.py.
         assert self.CONTROL_KEYS - everything == {
             "backup_reserve",
             "backup_reserve_switch",
             "backup_socket_switch",
+            "xboost_switch",
+            "ups_switch",
+            "feed_in_control_switch",
+            "light_brightness",
+            "ac_standby_time",
         }
 
 

@@ -230,6 +230,50 @@ class ScheduleTaskConflict(Exception):
     """
 
 
+class ScheduleWriteFailed(Exception):
+    """A schedule action write was not acknowledged.
+
+    ``removed`` lists the tasks that were removed before the failure, so the
+    caller can say what already changed on the device.
+    """
+
+    def __init__(self, removed: list[int]) -> None:
+        super().__init__(", ".join(str(slot) for slot in removed))
+        self.removed = removed
+
+
+class ScheduleWindowOverlap(Exception):
+    """A STREAM AC 5000 schedule task would overlap tasks already set.
+
+    Raised by the schedule action before anything is sent. ``slots`` names the
+    tasks in the way, so the message can say which ones to remove or tell the
+    caller to pass `replace_overlapping`.
+    """
+
+    def __init__(self, slots: list[int]) -> None:
+        super().__init__(", ".join(str(slot) for slot in slots))
+        self.slots = slots
+
+
+def _task_intervals(start: int, end: int) -> list[tuple[int, int]]:
+    """A task window as half-open minute ranges within one day.
+
+    An end at or before the start means the next day, so such a
+    window covers the rest of today and the start of tomorrow.
+    """
+    if end > start:
+        return [(start, end)]
+    return [(start, 24 * 60), (0, end)] if end else [(start, 24 * 60)]
+
+
+def _windows_overlap(a: tuple[int, int], b: tuple[int, int]) -> bool:
+    return any(
+        x_start < y_end and y_start < x_end
+        for x_start, x_end in _task_intervals(*a)
+        for y_start, y_end in _task_intervals(*b)
+    )
+
+
 @dataclass(frozen=True)
 class _PowerOceanScheduleFamily:
     """The write-side plumbing that differs between the two schedule families.
@@ -1137,6 +1181,42 @@ class SetCommandsMixin(_Base):
                 payload, label="stream_ac5000_backup_socket"
             )
 
+    async def async_set_stream_ac5000_setting(
+        self, setting: str, value: bool | int
+    ) -> bool:
+        """Write one of the STREAM AC 5000 device settings.
+
+        ``setting`` names the builder and the state key the value is seeded
+        under: `xboost` and `ups` (on/off), `feed_in` (on/off, on meaning
+        feed-in is allowed), `light_brightness` (a device level) and
+        `ac_standby` (minutes, 0 for never). Each writes a field no other
+        control writes, apart from `feed_in`, which shares config field 10 with
+        the two grid power setpoints, so all of them take the config lock.
+        """
+        from ..ecoflow import stream_ac5000_commands as cmds
+
+        builders: dict[str, tuple[Callable[[Any, str], bytes], str]] = {
+            "xboost": (cmds.build_xboost_payload, "xboost_enabled"),
+            "ups": (cmds.build_ups_payload, "ups_enabled"),
+            "feed_in": (cmds.build_feed_in_payload, "feed_in_control_enabled"),
+            "light_brightness": (
+                cmds.build_light_brightness_payload,
+                "light_brightness_level",
+            ),
+            "ac_standby": (cmds.build_ac_standby_payload, "ac_standby_time_min"),
+        }
+        builder, state_key = builders[setting]
+
+        async with self._device_config_lock:
+            # Raises ValueError on a level or a time the device does not offer.
+            payload = builder(value, self.device_sn)
+            if not await self.async_send_proto_set_command(
+                payload, label=f"stream_ac5000_{setting}"
+            ):
+                return False
+            self._seed_device_values(**{state_key: value})
+            return True
+
     # ------------------------------------------------------------------
     # STREAM AC 5000 config writes (254/38)
     #
@@ -1863,6 +1943,254 @@ class SetCommandsMixin(_Base):
                         if previous_identity is not None:
                             self._schedule_armed_identity[state_key] = previous_identity
             return False
+
+    # ------------------------------------------------------------------
+    # STREAM AC 5000 schedule action (ecoflow_energy.set_stream_schedule_task
+    # and ecoflow_energy.remove_stream_schedule_tasks)
+    #
+    # The power numbers change the one settable task of a kind; these two
+    # edit the schedule itself, task by task, for an automation that plans a
+    # day. Both read the task list the device last reported, under the config
+    # lock, and refresh what they changed in the store at once, so a second
+    # call in the same automation sees the first one's result rather than the
+    # list from before it. The device's own readback replaces that within
+    # seconds.
+    # ------------------------------------------------------------------
+
+    def _stream_ac5000_listed_tasks(
+        self, data: dict[str, Any]
+    ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+        """Each listed task with its echo, or raise if no list is known yet."""
+        tasks = data.get("scheduled_tasks")
+        echoes = data.get("scheduled_task_echo")
+        if not isinstance(tasks, list) or not isinstance(echoes, dict):
+            raise DeviceValueNotReported("scheduled_tasks")
+        listed = []
+        for task in tasks:
+            if not isinstance(task, dict):
+                continue
+            echo = echoes.get(task.get("slot"))
+            if isinstance(echo, dict):
+                listed.append((task, echo))
+        return listed
+
+    def _forget_stream_ac5000_tasks(
+        self, data: dict[str, Any], slots: set[int]
+    ) -> None:
+        """Drop removed tasks from the store until the readback confirms it."""
+        tasks = data.get("scheduled_tasks")
+        if not isinstance(tasks, list):
+            return
+        kept = [
+            task
+            for task in tasks
+            if not (isinstance(task, dict) and task.get("slot") in slots)
+        ]
+        echoes = data.get("scheduled_task_echo")
+        kept_echoes = (
+            {slot: echo for slot, echo in echoes.items() if slot not in slots}
+            if isinstance(echoes, dict)
+            else echoes
+        )
+        self._seed_device_values(scheduled_tasks=kept, scheduled_task_echo=kept_echoes)
+        for kind in ("charge", "discharge"):
+            if as_known_int(data.get(f"scheduled_{kind}_task_slot")) in slots:
+                self._clear_stream_ac5000_task(kind)
+
+    async def async_remove_stream_ac5000_tasks(
+        self,
+        *,
+        slot: int | None = None,
+        kind: str | None = None,
+        start_min: int | None = None,
+        end_min: int | None = None,
+    ) -> list[int]:
+        """Remove every listed task that matches all of the criteria given.
+
+        Returns the numbers of the tasks removed, empty when none matched. At
+        least one criterion is required, so a call can never clear the whole
+        schedule by leaving everything out.
+        """
+        from ..ecoflow.stream_ac5000_commands import (
+            MINUTES_PER_DAY,
+            TASK_REMOVE,
+            build_task_payload,
+        )
+
+        if slot is None and kind is None and start_min is None and end_min is None:
+            raise ValueError("name a task number, a kind or a window to remove")
+        async with self._device_config_lock:
+            data = self.data or {}
+            matches = [
+                (task, echo)
+                for task, echo in self._stream_ac5000_listed_tasks(data)
+                if (slot is None or task.get("slot") == slot)
+                and (kind is None or task.get("kind") == kind)
+                and (start_min is None or echo.get("start_min") == start_min)
+                and (end_min is None or echo.get("end_min") == end_min)
+            ]
+            removed: set[int] = set()
+            for task, _echo in matches:
+                task_slot = task["slot"]
+                if not await self.async_send_proto_set_command(
+                    build_task_payload(
+                        task["kind"],
+                        0,
+                        MINUTES_PER_DAY - 1,
+                        0,
+                        self.device_sn,
+                        operation=TASK_REMOVE,
+                        task_slot=task_slot,
+                    ),
+                    label=f"stream_ac5000_{task['kind']}_task_remove",
+                ):
+                    self._forget_stream_ac5000_tasks(data, removed)
+                    raise ScheduleWriteFailed(sorted(removed))
+                removed.add(task_slot)
+            self._forget_stream_ac5000_tasks(data, removed)
+            return sorted(removed)
+
+    async def async_set_stream_ac5000_schedule_task(
+        self,
+        *,
+        kind: str,
+        start_min: int,
+        end_min: int,
+        power_w: int,
+        soc_target: int = 100,
+        enabled: bool = True,
+        replace_overlapping: bool = False,
+    ) -> int | None:
+        """Add a daily task for a window, or update the one already there.
+
+        A listed task of the same kind with exactly this window is updated in
+        place under its own number, keeping its repeat. Otherwise a new daily
+        task is added under the next free number. Any other task whose window
+        overlaps refuses the call, unless `replace_overlapping` is set, in
+        which case those tasks are removed first: two overlapping tasks leave
+        the device acting on neither (2026-08-08, two whole-day tasks).
+
+        Returns the number of the task updated, or None for a task added: the
+        device picks where an added task lands and the readback names it.
+        """
+        from ..ecoflow.stream_ac5000_commands import (
+            MINUTES_PER_DAY,
+            TASK_ADD,
+            TASK_REMOVE,
+            TASK_UPDATE,
+            build_task_payload,
+        )
+
+        if kind not in ("charge", "discharge"):
+            raise ValueError(f"kind must be charge or discharge, got {kind!r}")
+        if not start_min < end_min:
+            raise ValueError(
+                "the end must be after the start on the same day; split a "
+                "window across midnight into two tasks"
+            )
+        window = (start_min, end_min)
+        async with self._device_config_lock:
+            data = self.data or {}
+            listed = self._stream_ac5000_listed_tasks(data)
+            same = [
+                (task, echo)
+                for task, echo in listed
+                if task.get("kind") == kind
+                and (echo.get("start_min"), echo.get("end_min")) == window
+            ]
+            target = same[0] if len(same) == 1 else None
+            target_slot = None if target is None else target[0].get("slot")
+            in_the_way = [
+                (task, echo)
+                for task, echo in listed
+                if task.get("slot") != target_slot
+                and isinstance(echo.get("start_min"), int)
+                and isinstance(echo.get("end_min"), int)
+                and _windows_overlap(window, (echo["start_min"], echo["end_min"]))
+            ]
+            if in_the_way and not replace_overlapping:
+                raise ScheduleWindowOverlap(
+                    sorted(task["slot"] for task, _ in in_the_way)
+                )
+
+            removed: set[int] = set()
+            for task, _echo in in_the_way:
+                if not await self.async_send_proto_set_command(
+                    build_task_payload(
+                        task["kind"],
+                        0,
+                        MINUTES_PER_DAY - 1,
+                        0,
+                        self.device_sn,
+                        operation=TASK_REMOVE,
+                        task_slot=task["slot"],
+                    ),
+                    label=f"stream_ac5000_{task['kind']}_task_remove",
+                ):
+                    self._forget_stream_ac5000_tasks(data, removed)
+                    raise ScheduleWriteFailed(sorted(removed))
+                removed.add(task["slot"])
+            self._forget_stream_ac5000_tasks(data, removed)
+
+            self._warn_unless_custom_mode(kind, data)
+            if target is not None:
+                task, echo = target
+                time_mode = echo.get("time_mode")
+                time_param = as_known_int(echo.get("time_param"))
+                payload = build_task_payload(
+                    kind,
+                    start_min,
+                    end_min,
+                    power_w,
+                    self.device_sn,
+                    operation=TASK_UPDATE,
+                    enabled=enabled,
+                    charge_soc_target=soc_target,
+                    task_slot=task["slot"],
+                    time_mode=time_mode if isinstance(time_mode, int) else 1,
+                    time_param=0 if time_param is None else time_param,
+                    charge_source=1,
+                )
+                if not await self.async_send_proto_set_command(
+                    payload, label=f"stream_ac5000_{kind}_schedule_task"
+                ):
+                    raise ScheduleWriteFailed(sorted(removed))
+                if (
+                    as_known_int(data.get(f"scheduled_{kind}_task_slot"))
+                    == task["slot"]
+                ):
+                    self._seed_device_values(
+                        **{
+                            f"scheduled_{kind}_power_w": power_w,
+                            f"scheduled_{kind}_enabled": enabled,
+                        }
+                    )
+                return int(task["slot"])
+
+            slot_max = as_known_int(data.get("scheduled_task_slot_max"))
+            if slot_max is None:
+                raise DeviceValueNotReported("scheduled_task_slot_max")
+            new_slot = slot_max + 1
+            payload = build_task_payload(
+                kind,
+                start_min,
+                end_min,
+                power_w,
+                self.device_sn,
+                operation=TASK_ADD,
+                enabled=enabled,
+                charge_soc_target=soc_target,
+                task_slot=new_slot,
+            )
+            if not await self.async_send_proto_set_command(
+                payload, label=f"stream_ac5000_{kind}_schedule_task"
+            ):
+                raise ScheduleWriteFailed(sorted(removed))
+            # Only the high-water mark is seeded, so a second add before the
+            # readback takes the next number instead of the same one. The task
+            # itself is left to the readback, which says where it landed.
+            self._seed_device_values(scheduled_task_slot_max=new_slot)
+            return None
 
     def _seed_device_values(self, **values: Any) -> None:
         """Record values just sent, in both the store and the snapshot.
