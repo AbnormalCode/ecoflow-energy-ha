@@ -2385,8 +2385,10 @@ class TestAcSocketLoad:
                     continue
                 assert "grid_import_power_w" not in result
                 checked += 1
-        # The three idle-unit frames that decode but carry other groups only.
-        assert checked == 3
+        # Three idle-unit frames that decode but carry other groups only, and
+        # eleven more that carry nothing mapped but the battery summary `f44`
+        # (time to full or empty), which decode since that block was mapped.
+        assert checked == 14
 
     def test_ac_output_is_the_socket_node_in_half_watts(self) -> None:
         """`f11.7` halved is the app's "AC output", 352 W against 351 W here."""

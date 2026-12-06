@@ -12,10 +12,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError, HomeAssistantError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.typing import ConfigType
 
 from .const import (
     AUTH_METHOD_APP,
@@ -53,6 +55,7 @@ from .device_probe import (
     async_start_probes,
 )
 from .ecoflow.const import device_log_tag
+from .services import async_setup_services
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -78,6 +81,15 @@ LOCAL_PLATFORMS: list[Platform] = [
 ]
 
 type EcoFlowConfigEntry = ConfigEntry
+
+# Set up from config entries only; the YAML hook exists for the actions.
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the integration's actions, once, before any entry loads."""
+    async_setup_services(hass)
+    return True
 
 
 CONFIG_VERSION = 3

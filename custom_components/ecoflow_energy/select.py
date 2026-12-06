@@ -315,6 +315,29 @@ class EcoFlowSelect(CoordinatorEntity[EcoFlowDeviceCoordinator], SelectEntity):
             )
             return
 
+        if (
+            self.coordinator.device_type == DEVICE_TYPE_STREAM_AC5000
+            and self._definition.key in ("light_brightness", "ac_standby_time")
+        ):
+            wire_value = self._wire_value(option)
+            if wire_value is None:
+                raise_set_unsupported(self.entity_id)
+            setting = (
+                "light_brightness"
+                if self._definition.key == "light_brightness"
+                else "ac_standby"
+            )
+            try:
+                ok = await self.coordinator.async_set_stream_ac5000_setting(
+                    setting, wire_value
+                )
+            except ValueError as err:
+                raise_set_rejected(self.entity_id, str(err))
+            if not ok:
+                raise_set_failed(self.entity_id)
+            self._apply_optimistic_select(option)
+            return
+
         if self._definition.key == "work_mode":
             if self.coordinator.device_type == DEVICE_TYPE_STREAM_AC5000:
                 # A different device family with its own modes, so it does not

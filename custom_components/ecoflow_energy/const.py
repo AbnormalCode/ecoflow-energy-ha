@@ -5763,6 +5763,96 @@ STREAMAC5000_SENSORS: list[EcoFlowSensorDef] = [
         "diagnostic",
         options=["self_powered", "intelligent_plus", "custom"],
     ),
+    # The battery's own limits right now, from the battery figures the
+    # device plans with (`f33.1` to `f33.4`). Not settings: the
+    # device works them out from the pack and its state, and the discharge
+    # figure falls to 0 at the discharge limit.
+    EcoFlowSensorDef(
+        "batt_max_charge_power_w",
+        "Battery Max Charge Power",
+        "W",
+        "power",
+        "measurement",
+        "mdi:battery-arrow-up",
+        "diagnostic",
+        suggested_display_precision=0,
+    ),
+    EcoFlowSensorDef(
+        "batt_max_discharge_power_w",
+        "Battery Max Discharge Power",
+        "W",
+        "power",
+        "measurement",
+        "mdi:battery-arrow-down",
+        "diagnostic",
+        suggested_display_precision=0,
+    ),
+    EcoFlowSensorDef(
+        "batt_charge_efficiency_pct",
+        "Battery Charge Efficiency",
+        "%",
+        None,
+        "measurement",
+        "mdi:percent-outline",
+        "diagnostic",
+        suggested_display_precision=0,
+        disabled_by_default=True,
+    ),
+    EcoFlowSensorDef(
+        "batt_discharge_efficiency_pct",
+        "Battery Discharge Efficiency",
+        "%",
+        None,
+        "measurement",
+        "mdi:percent-outline",
+        "diagnostic",
+        suggested_display_precision=0,
+        disabled_by_default=True,
+    ),
+    # What the system is doing, which is not always the mode it was set to:
+    # it also says when it is charging for backup, running phase detection or
+    # being driven from outside. Read on `f43`.
+    EcoFlowSensorDef(
+        "system_run_state",
+        "System Run State",
+        None,
+        "enum",
+        None,
+        "mdi:state-machine",
+        "diagnostic",
+        options=[
+            "self_powered",
+            "intelligent_plus",
+            "custom",
+            "price_based",
+            "backup_charging",
+            "phase_detection",
+            "controlled",
+            "third_party_controlled",
+        ],
+    ),
+    # The times to full and to empty, from `f44`. Both arrive in every report,
+    # the one for the direction the battery is not moving in included, so
+    # they are kept under the keys the Delta family already uses for the
+    # same pair rather than read as a single "remaining time".
+    EcoFlowSensorDef(
+        "chg_remain_time_min",
+        "Charge Time Remaining",
+        "min",
+        "duration",
+        "measurement",
+        "mdi:battery-clock",
+        suggested_display_precision=0,
+    ),
+    EcoFlowSensorDef(
+        "dsg_remain_time_min",
+        "Discharge Time Remaining",
+        "min",
+        "duration",
+        "measurement",
+        "mdi:battery-clock-outline",
+        suggested_display_precision=0,
+    ),
     EcoFlowSensorDef(
         "max_charge_soc_pct",
         "Max Charge SoC",
@@ -6119,6 +6209,14 @@ STREAMAC5000_BINARY_SENSORS: list[EcoFlowBinarySensorDef] = [
         "mdi:power-socket-eu",
         "diagnostic",
     ),
+    # On while the pack heats itself in the cold. Read on `f44.3`.
+    EcoFlowBinarySensorDef(
+        "batt_heating",
+        "Battery Heating",
+        "heat",
+        "mdi:radiator",
+        "diagnostic",
+    ),
 ]
 
 # Both captured from the app: config field 30 carries the backup reserve as
@@ -6138,6 +6236,34 @@ STREAMAC5000_SWITCHES: list[EcoFlowSwitchDef] = [
         "backup_socket_enabled",
         "mdi:power-socket-eu",
         enhanced_only=True,
+    ),
+    # The three below are not rebuilt from a recorded write, unlike the two
+    # above: see the settings section of ecoflow/stream_ac5000_commands.py.
+    # Their readbacks are all in the fixtures.
+    EcoFlowSwitchDef(
+        "xboost_switch",
+        "X-Boost",
+        "xboost_enabled",
+        "mdi:lightning-bolt",
+        enhanced_only=True,
+        entity_category="config",
+    ),
+    EcoFlowSwitchDef(
+        "ups_switch",
+        "UPS",
+        "ups_enabled",
+        "mdi:power-plug-battery",
+        enhanced_only=True,
+        entity_category="config",
+    ),
+    # On means feed-in is allowed, as on the Stream's switch of the same key.
+    EcoFlowSwitchDef(
+        "feed_in_control_switch",
+        "Feed-in Control",
+        "feed_in_control_enabled",
+        "mdi:transmission-tower-export",
+        enhanced_only=True,
+        entity_category="config",
     ),
 ]
 
@@ -6265,6 +6391,28 @@ STREAMAC5000_NUMBERS: list[EcoFlowNumberDef] = [
     ),
 ]
 
+# The light brightness levels and the percentage each one stands for. The
+# device holds the level (`f5.1`), so the select maps it rather than the
+# percentage. Same steps as LIGHT_BRIGHTNESS_LEVELS in stream_ac5000_commands.
+STREAMAC5000_LIGHT_BRIGHTNESS_VALUES: Mapping[int, str] = MappingProxyType(
+    {0: "off", 1: "25_percent", 2: "50_percent", 4: "75_percent", 7: "100_percent"}
+)
+
+# The AC port standby choices in minutes, 0 for never. The same eight
+# steps the Delta 3 idle shutdowns offer.
+STREAMAC5000_AC_STANDBY_VALUES: Mapping[int, str] = MappingProxyType(
+    {
+        30: "30_minutes",
+        60: "1_hour",
+        120: "2_hours",
+        240: "4_hours",
+        360: "6_hours",
+        720: "12_hours",
+        1440: "24_hours",
+        0: "never",
+    }
+)
+
 STREAMAC5000_SELECTS: list[EcoFlowSelectDef] = [
     EcoFlowSelectDef(
         "work_mode",
@@ -6273,6 +6421,27 @@ STREAMAC5000_SELECTS: list[EcoFlowSelectDef] = [
         ("self_powered", "intelligent_plus", "custom"),
         "mdi:cog-outline",
         enhanced_only=True,
+    ),
+    # Not from a recorded write, like the last three switches.
+    EcoFlowSelectDef(
+        "light_brightness",
+        "Light Brightness",
+        "light_brightness_level",
+        tuple(STREAMAC5000_LIGHT_BRIGHTNESS_VALUES.values()),
+        "mdi:brightness-6",
+        enhanced_only=True,
+        value_map=STREAMAC5000_LIGHT_BRIGHTNESS_VALUES,
+        entity_category="config",
+    ),
+    EcoFlowSelectDef(
+        "ac_standby_time",
+        "AC Port Standby Time",
+        "ac_standby_time_min",
+        tuple(STREAMAC5000_AC_STANDBY_VALUES.values()),
+        "mdi:power-socket-eu",
+        enhanced_only=True,
+        value_map=STREAMAC5000_AC_STANDBY_VALUES,
+        entity_category="config",
     ),
 ]
 

@@ -450,3 +450,113 @@ def build_task_payload(
         CONFIG_TASK, encode_field_bytes(1, bytes(task))
     )
     return _build_envelope(pdata, device_sn, seq)
+
+
+# ---------------------------------------------------------------------------
+# Device settings: X-Boost, UPS, feed-in control, light brightness and AC
+# port standby time.
+#
+# Unlike every builder above, none of these reproduces a recorded frame of a
+# live change. Each uses the same envelope as the recorded writes above, with
+# field 1 naming the config field written. Each field reads back on `254/39`
+# under the number it is written on, and every one of those readbacks is in
+# the fixtures with values from the option lists below.
+#
+# A false or a zero is sent explicitly rather than left out, the same way the
+# recorded backup socket write carries `{1: 0}`.
+# ---------------------------------------------------------------------------
+
+CONFIG_HMI = 5
+CONFIG_OFF_GRID = 31
+CONFIG_SYS_DEV_INFO = 23
+
+# Subfields of config field 23, the two AC port switches.
+SYS_DEV_INFO_XBOOST = 5
+SYS_DEV_INFO_UPS = 6
+
+# The feed-in limit flag, subfield 3 of field 10.
+GRID_POWER_FEED_LIMIT = 3
+
+# Light brightness steps: device level -> percent. The device takes the level,
+# not the percent.
+LIGHT_BRIGHTNESS_LEVELS: dict[int, int] = {0: 0, 1: 25, 2: 50, 4: 75, 7: 100}
+
+# AC port standby choices, in minutes, 0 for never. The device holds
+# the figure in milliseconds.
+AC_STANDBY_MINUTES: tuple[int, ...] = (30, 60, 120, 240, 360, 720, 1440, 0)
+_MS_PER_MINUTE = 60_000
+
+
+def _sys_dev_info_payload(
+    subfield: int, enabled: bool, device_sn: str, seq: int
+) -> bytes:
+    inner = encode_field_varint(subfield, 1 if enabled else 0)
+    pdata = encode_field_varint(1, CONFIG_SYS_DEV_INFO) + encode_field_bytes(
+        CONFIG_SYS_DEV_INFO, inner
+    )
+    return _build_envelope(pdata, device_sn, seq)
+
+
+def build_xboost_payload(enabled: bool, device_sn: str, seq: int = 0) -> bytes:
+    """Build an X-Boost SET frame (config field 23, subfield 5).
+
+    Reads back on `254/39 f23.5`.
+    """
+    return _sys_dev_info_payload(SYS_DEV_INFO_XBOOST, enabled, device_sn, seq)
+
+
+def build_ups_payload(enabled: bool, device_sn: str, seq: int = 0) -> bytes:
+    """Build a UPS SET frame (config field 23, subfield 6).
+
+    Reads back on `254/39 f23.6`.
+    """
+    return _sys_dev_info_payload(SYS_DEV_INFO_UPS, enabled, device_sn, seq)
+
+
+def build_light_brightness_payload(level: int, device_sn: str, seq: int = 0) -> bytes:
+    """Build a light brightness SET frame (config field 5, subfield 1).
+
+    ``level`` is the device level,
+    one of `LIGHT_BRIGHTNESS_LEVELS`, not a percentage. Reads back on
+    `254/39 f5.1`, where the fixtures hold 0, 1, 2 and 7.
+    """
+    if level not in LIGHT_BRIGHTNESS_LEVELS:
+        raise ValueError(
+            f"level must be one of {sorted(LIGHT_BRIGHTNESS_LEVELS)}, got {level}"
+        )
+    inner = encode_field_varint(1, level)
+    pdata = encode_field_varint(1, CONFIG_HMI) + encode_field_bytes(CONFIG_HMI, inner)
+    return _build_envelope(pdata, device_sn, seq)
+
+
+def build_ac_standby_payload(minutes: int, device_sn: str, seq: int = 0) -> bytes:
+    """Build an AC port standby time SET frame (config field 31, subfield 1).
+
+    Sends minutes times 60000: the device holds milliseconds. 0 is "never".
+    Reads back on `254/39 f31.1`, where the fixtures hold 1800000 (30 min, the
+    default) and 0.
+    """
+    if minutes not in AC_STANDBY_MINUTES:
+        raise ValueError(
+            f"minutes must be one of {sorted(AC_STANDBY_MINUTES)}, got {minutes}"
+        )
+    inner = encode_field_varint(1, minutes * _MS_PER_MINUTE)
+    pdata = encode_field_varint(1, CONFIG_OFF_GRID) + encode_field_bytes(
+        CONFIG_OFF_GRID, inner
+    )
+    return _build_envelope(pdata, device_sn, seq)
+
+
+def build_feed_in_payload(allowed: bool, device_sn: str, seq: int = 0) -> bytes:
+    """Build a feed-in control SET frame (config field 10, subfield 3).
+
+    The wire flag is a limit, so it is the inverse of the switch: allowing
+    feed-in sends false and blocking it sends true. Sent alone on field 10,
+    without the companions of the grid-tied output setpoint.
+    Reads back on `254/39 f10.3`.
+    """
+    inner = encode_field_varint(GRID_POWER_FEED_LIMIT, 0 if allowed else 1)
+    pdata = encode_field_varint(1, CONFIG_GRID_POWER) + encode_field_bytes(
+        CONFIG_GRID_POWER, inner
+    )
+    return _build_envelope(pdata, device_sn, seq)
